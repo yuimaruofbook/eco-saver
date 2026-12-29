@@ -48,3 +48,7 @@ Claude Code 用の省エネ開発 Skill。読む量・取り込むログ・書�
 ```bash
 python3 -m unittest discover tests
 ```
+
+## ライセンス
+
+[MIT](LICENSE)
