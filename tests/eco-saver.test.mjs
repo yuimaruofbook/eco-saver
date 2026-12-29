@@ -30,7 +30,7 @@ test("read is capped, a smaller limit is kept", async () => {
   }
 })
 
-test("only the bash description is replaced, and it keeps the OS and shell", async () => {
+test("tool descriptions are shortened, and bash keeps the OS and shell", async () => {
   const hooks = await start()
   const describe = async (toolID, description) => {
     const output = { description, parameters: {} }
@@ -40,6 +40,7 @@ test("only the bash description is replaced, and it keeps the OS and shell", asy
   assert.match(await describe("bash", "Long text\nBe aware: OS: win32, Shell: bash\nmore"), /^Run a shell command \(OS: win32, Shell: bash\) in/)
   assert.equal(await describe("bash", "unknown format"), "unknown format")
   assert.equal(await describe("edit", "OS: x"), "OS: x")
+  assert.equal(await describe("read", "- a\n- Call this tool in parallel when you like.\n- b\n"), "- a\n- b\n")
 })
 
 test("long output keeps head, tail and errors; the full log is intact", async () => {

@@ -91,6 +91,8 @@ export const EcoSaver = async ({ directory }) => {
     "tool.definition": async (input, output) => {
       const os = input.toolID === "bash" && output.description.match(/OS: .+/)
       if (os) output.description = BASH.replace("$OS", () => os[0].trim())
+      // Reading many files in one turn can overflow a 32K context.
+      if (input.toolID === "read") output.description = output.description.replace(/^- Call this tool in parallel.*\n?/m, "")
     },
 
     "tool.execute.before": async (input, output) => {

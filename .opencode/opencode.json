@@ -34,5 +34,5 @@
     },
     "title": { "disable": true }
   },
-  "compaction": { "prune": false }
+  "compaction": { "prune": false, "reserved": 6144 }
 }

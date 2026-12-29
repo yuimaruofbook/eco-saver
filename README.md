@@ -11,7 +11,7 @@ Qwen4-35B-A3B と Muse-Glimmer-1.5-30B を基準に作っています。
 | 問題 | 対策 |
 | :--- | :--- |
 | 作業前の固定部分が文脈を埋める | 短いプロンプトと6ツールだけの専用エージェント。長い `bash` の説明文も短縮 |
-| `read` 1回で2,000行入る | 範囲指定なしなら150行、指定しても400行まで |
+| `read` 1回で2,000行入る | 範囲指定なしなら150行、指定しても400行まで。1ターンに2ファイルまでと指示 |
 | テストやビルドのログが長い | 先頭15行・末尾30行・エラー行に短縮。全文は保存し、行番号も一致 |
 | `bash` の失敗がモデルに伝わらない | 0以外の終了コードを結果に書き足す |
 | 同じ失敗を繰り返す | 同じ呼び出しで同じ結果が続いたら知らせる |
@@ -41,31 +41,76 @@ Qwen4 は層の4分の3が線形アテンションで、処理済みの状態を
 
 必要なもの: OpenCode 1.x（1.19.6 で確認）と、モデルを動かす OpenAI 互換サーバー。
 
-1. `.opencode/` を自分のプロジェクトにコピーする（すでにある場合は、中身を統合する）。
-2. モデルを `~/.config/opencode/opencode.json` に登録する。`context` には公称値ではなく、**サーバーで確保した値**を書く。
+### 1. モデルを登録する
 
-   ```json
-   {
-     "provider": {
-       "local": {
-         "npm": "@ai-sdk/openai-compatible",
-         "options": { "baseURL": "http://127.0.0.1:8080/v1", "timeout": 900000 },
-         "models": {
-           "qwen4-35b-a3b": {
-             "tool_call": true,
-             "reasoning": true,
-             "temperature": true,
-             "limit": { "context": 32768, "output": 8192 }
-           }
-         }
-       }
-     }
-   }
+`~/.config/opencode/opencode.json` に書きます。`limit` は公称値ではなく、**サーバーで確保した値**から決めます（[文脈を使い切る設定](#文脈を使い切る設定)）。
+
+```json
+{
+  "provider": {
+    "local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "options": { "baseURL": "http://127.0.0.1:8080/v1", "timeout": 900000 },
+      "models": {
+        "qwen4-35b-a3b": {
+          "tool_call": true,
+          "reasoning": true,
+          "temperature": true,
+          "limit": { "context": 32768, "input": 32768, "output": 8192 }
+        }
+      }
+    }
+  }
+}
+```
+
+### 2. eco-saver を入れる
+
+次の**どちらか一方**を選びます。両方に入れると、プラグインが二重に動きます。
+
+**A. 全体設定に入れる（すべてのプロジェクトで有効）**
+
+1. ファイルをコピーする。
+
+   ```bash
+   git clone https://github.com/yuimaruofbook/eco-saver
+   mkdir -p ~/.config/opencode/skills ~/.config/opencode/plugins
+   cp -r eco-saver/.opencode/skills/eco-saver ~/.config/opencode/skills/
+   cp eco-saver/.opencode/plugins/eco-saver.js ~/.config/opencode/plugins/
    ```
 
-3. プロジェクトで `opencode` を起動する。`eco-saver` エージェントが既定になります。
+2. [`.opencode/opencode.json`](.opencode/opencode.json) の `default_agent`、`agent`、`compaction` を `~/.config/opencode/opencode.json` に書き足す。同じ項目がすでにあれば、上書きせずに中身を統合する。
+
+更新するときは、`git pull` して同じ手順を繰り返します。
+
+**B. プロジェクトごとに入れる**
+
+`.opencode/` をプロジェクトにコピーします（すでにある場合は、中身を統合する）。
+
+### 3. 確認する
+
+OpenCode を起動し直します。既定のエージェントが `eco-saver` になっていれば完了です。
+MCP や Web 取得を使うときは、Tab キーで `build` に切り替えます。その分、文脈を多く使います。
 
 `~/.claude/CLAUDE.md` があると、OpenCode は毎回それも読み込みます。不要なら環境変数 `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT=1` を設定してください。
+
+## 文脈を使い切る設定
+
+OpenCode は `limit.input` がないと、「`context` − `output`」に達した時点で会話を要約します。
+`limit.input` を書くと、「`input` − `compaction.reserved`」まで使えます。`reserved` は、次のツール結果が入る余白です（eco-saver では 6,144）。
+
+| | サーバーの窓 | `limit` | 要約が始まる位置 |
+| :--- | ---: | :--- | ---: |
+| Qwen4 | 32,768 | `context` 32768 / `input` 32768 / `output` 8192 | 26,624 |
+| Muse | 65,536 | `context` 65536 / `input` 57344 / `output` 8192 | 51,200 |
+
+`input` の決め方は、サーバーが上限をどう扱うかで変わります。
+
+- 出力の枠を自動で縮めるサーバー: `input` = `context`（計測した Qwen4 のサーバー）
+- 「入力 + 最大出力」が窓を超えると拒否するサーバー: `input` = `context` − `output`（計測した Muse のサーバー）
+
+上限近くまで詰めた長文に5つの値を埋めて答えさせたところ、Qwen4 は 31,763 トークン（97%）、Muse は 62,221 トークン（95%）で全部正しく答えました。
+途中で要約が必要になる量のファイルを順に読む課題でも、要約をまたいで全問正解でした（Qwen4 は11ファイル、Muse は18ファイル）。Qwen4 では途中で上限エラーが出ることがありますが、OpenCode が要約して続行します。
 
 ## モデル別の設定
 
@@ -85,8 +130,8 @@ Qwen4 は層の4分の3が線形アテンションで、処理済みの状態を
 ## 制限と注意
 
 - **使えるツールは `read` `grep` `glob` `edit` `write` `bash` だけです。** MCP、Web 取得、サブエージェントが必要なら `opencode.json` の `permission` に足してください。その分、固定部分が増えます。
-- **`bash` は一部を除いて確認なしで実行され、この設定は全体設定の `bash` 権限より優先されます。** 削除・push・reset などは確認しますが、文字列の一致で見ているだけなので、完全な防御ではありません。慎重に使うなら `"*": "allow"` を `"*": "ask"` に変えてください。
-- `read` の上限などプラグインの動作は、同じプロジェクトの他のエージェントにも効きます。
+- **`bash` は一部を除いて確認なしで実行され、エージェントの設定は全体設定の `bash` 権限より優先されます。** 削除・push・reset などは確認しますが、文字列の一致で見ているだけなので、完全な防御ではありません。慎重に使うなら `"*": "allow"` を `"*": "ask"` に変えてください。
+- `read` の上限などプラグインの動作は、他のエージェントやクラウドのモデルにも効きます。全体設定に入れると、すべてのプロジェクトが対象です。
 - 短縮前のログは `.opencode/eco-saver-logs/` に平文で残ります。Git には入らず、7日を過ぎたものは、OpenCode を起動し直して次に短縮が起きたときに消えます。
 - Claude Code には対応していません。以前の版は [`fd5b439`](https://github.com/yuimaruofbook/eco-saver/tree/fd5b439803fbca9f8958b64d833d2bde63bea0f1) にあります。
 
