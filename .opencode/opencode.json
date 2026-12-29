@@ -1,0 +1,38 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "eco-saver",
+  "agent": {
+    "eco-saver": {
+      "description": "Lean agent for ~30B local models",
+      "mode": "primary",
+      "prompt": "{file:./skills/eco-saver/SKILL.md}",
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "permission": {
+        "*": "deny",
+        "doom_loop": "ask",
+        "read": {
+          "*": "allow",
+          "*.env": "ask",
+          "*.env.*": "ask",
+          "*.env.example": "allow"
+        },
+        "grep": "allow",
+        "glob": "allow",
+        "edit": "allow",
+        "bash": {
+          "*": "allow",
+          "rm *": "ask",
+          "git push*": "ask",
+          "git reset*": "ask",
+          "git clean*": "ask",
+          "git checkout*": "ask",
+          "git restore*": "ask"
+        },
+        "external_directory": "ask"
+      }
+    },
+    "title": { "disable": true }
+  },
+  "compaction": { "prune": false }
+}
