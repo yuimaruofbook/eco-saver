@@ -40,11 +40,18 @@ class CompressTest(unittest.TestCase):
     def test_repeated_lines(self):
         self.assertIn("119 identical line(s) omitted", bash("ok\n" * 120)["stdout"])
 
+    def test_warnings_do_not_hide_errors(self):
+        lines = [f"warning {i}" for i in range(300)] + ["ERROR real"] + [f"step {i}" for i in range(60)]
+        out = bash("\n".join(lines))["stdout"]
+        self.assertIn("L301: ERROR real", out)
+        self.assertIn("L21: warning 20", out)
+
     def test_left_alone(self):
         big = "\n".join(f"line {i}" for i in range(500))
         self.assertIsNone(bash("short\n"))
         self.assertIsNone(bash(big, tool="Read"))
         self.assertIsNone(bash(big, isImage=True))
+        self.assertIsNone(bash(big, persistedOutputPath="/x/full.txt"))
         log = re.search(r"raw saved -> (.+)\]", bash(big)["stdout"])[1]
         self.assertIsNone(bash(big, command=f"sed -n '1,400p' {log}"))
 

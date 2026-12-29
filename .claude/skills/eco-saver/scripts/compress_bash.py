@@ -17,10 +17,11 @@ MAX_SIGNAL = 40
 LOG_DIR_NAME = f"eco-saver-{getattr(os, 'getuid', lambda: 'u')()}"
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 SIGNAL_RE = re.compile(
-    r"(error|fail(?:ed|ure)?|exception|traceback|panic|fatal|assert|warn(?:ing)?|"
+    r"(error|fail(?:ed|ure)?|exception|traceback|panic|fatal|assert|"
     r"denied|not found|exit code|^[+-]{3}\s|^@@\s)",
     re.IGNORECASE,
 )
+WARN_RE = re.compile(r"warn", re.IGNORECASE)
 
 
 def save_raw(text: str) -> str:
@@ -66,12 +67,15 @@ def compress_text(text: str) -> str:
         middle = lines[HEAD_KEEP:-TAIL_KEEP]
         tail = lines[-TAIL_KEEP:]
         first, last = middle[0][0], tail[0][0] - 1
-        signals = [f"L{n}: {line}" for n, line in middle if SIGNAL_RE.search(line)]
+        # Warnings only get the slots errors leave free ("warning: 0 errors" counts as a warning).
+        warnings = [e for e in middle if WARN_RE.search(e[1])]
+        errors = [e for e in middle if SIGNAL_RE.search(e[1]) and not WARN_RE.search(e[1])]
+        signals = errors + warnings
         parts = [line for _, line in lines[:HEAD_KEEP]]
         parts.append(f"... [raw lines {first}-{last} omitted] ...")
         if signals:
             parts.append(f"--- signal lines from omitted middle ({min(len(signals), MAX_SIGNAL)} of {len(signals)}) ---")
-            parts.extend(signals[:MAX_SIGNAL])
+            parts.extend(f"L{n}: {line}" for n, line in sorted(signals[:MAX_SIGNAL]))
             parts.append("--- tail ---")
         parts.extend(line for _, line in tail)
 
@@ -93,6 +97,9 @@ def main() -> None:
         return
     resp = payload.get("tool_response")
     if not isinstance(resp, dict) or resp.get("isImage"):
+        return
+    # Claude Code already saved the full output; stdout here is only its first part.
+    if resp.get("persistedOutputPath"):
         return
     # Reading a saved log back must not be compressed again.
     if LOG_DIR_NAME in str((payload.get("tool_input") or {}).get("command", "")):
